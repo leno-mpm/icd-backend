@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from typing import Any
 
 from config import ESCALA_MAX, ESCALA_MIN
@@ -30,6 +31,19 @@ from config import ESCALA_MAX, ESCALA_MIN
 logger = logging.getLogger(__name__)
 
 _VALOR_NEUTRO = round((ESCALA_MIN + ESCALA_MAX) / 2)
+
+# La API de SAAC devuelve la alternativa a veces como numero puro ("4") y a
+# veces como "4 - Parcialmente de acuerdo" (confirmado: ambos formatos
+# conviven incluso dentro del mismo instrumento/periodo). Se extrae siempre
+# el entero inicial.
+_PATRON_VALOR_ALTERNATIVA = re.compile(r"^\s*(-?\d+)")
+
+
+def _parsear_valor_alternativa(valor_str: str) -> int:
+    m = _PATRON_VALOR_ALTERNATIVA.match(str(valor_str))
+    if not m:
+        raise ValueError(f"No se pudo extraer un valor numerico de la alternativa: {valor_str!r}")
+    return int(m.group(1))
 
 
 def _expandir_frecuencias(frecuencias: dict[str, int], n_filas: int,
@@ -42,7 +56,7 @@ def _expandir_frecuencias(frecuencias: dict[str, int], n_filas: int,
     se loggea cuando pasa, para que quede trazable."""
     expandido: list[int] = []
     for valor_str, conteo in frecuencias.items():
-        expandido.extend([int(valor_str)] * int(conteo))
+        expandido.extend([_parsear_valor_alternativa(valor_str)] * int(conteo))
 
     total_real = len(expandido)
     if total_real == 0:

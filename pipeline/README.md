@@ -48,6 +48,14 @@ eventualmente escribir a la misma Postgres que usa el backend.
   vacía para esas filas — se decidió no hacerlo.
 - **Nombres reales** de docentes y materias (ya públicos en SAAC).
 - **Comentarios con LLM**, no plantillas — requiere `ANTHROPIC_API_KEY`.
+- **`CCPG1035` (Materia Integradora de Computación) queda excluida**: es un
+  curso tipo capstone con su propio instrumento de evaluación ("Evaluación
+  de aprendizaje", preguntas distintas a las del "ESTÁNDAR 2024"). Son 20
+  de los 437 cursos reales 2024+ (los otros 417, en 54 materias, sí usan el
+  instrumento estándar y se procesan sin problema). `scraper/ingest.py`
+  simplemente loggea el error y sigue — no hace falta tocar nada para que
+  el resto del pipeline funcione, el dato de CCPG1035 nunca llega a
+  `preguntas_por_curso__completo.jsonl`.
 
 ## Cómo correr (validación en un subconjunto chico)
 

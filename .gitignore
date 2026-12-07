@@ -1,0 +1,15 @@
+# --- pipeline/ (Python) ---
+pipeline/output/
+pipeline/**/__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- .NET (para cuando se agregue el proyecto ASP.NET Core) ---
+bin/
+obj/
+*.user
+.vs/
+
+# --- entorno ---
+.env

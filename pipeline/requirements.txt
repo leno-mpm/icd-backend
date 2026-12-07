@@ -1,2 +1,19 @@
+# scraper/ (API de SAAC)
 requests>=2.31
+
+# sintetico/generador_comentarios.py (LLM)
 anthropic>=0.40
+
+# icu_topsis/ (matriz de decision + TOPSIS, port de ICD_v1 notebooks 3 y 5)
+pandas>=2.0
+numpy>=1.24
+
+# nlp/ (port de ICD_v1 notebooks 1 y 2 — pesado, descarga modelos grandes
+# la primera vez: spaCy es_core_news_lg (~500MB) + 2 modelos de HuggingFace)
+spacy>=3.7
+transformers>=4.40
+torch>=2.2
+tqdm>=4.66
+
+# Despues de instalar spacy, descargar el modelo de espanol una sola vez:
+#   python -m spacy download es_core_news_lg

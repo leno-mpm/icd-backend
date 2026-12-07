@@ -26,6 +26,17 @@ from scraper import saac_client as sc
 logger = logging.getLogger(__name__)
 
 
+def rutas(tag: str) -> dict[str, Path]:
+    """Rutas publicas de los 3 archivos de salida para un `tag` dado —
+    para que otros modulos (ej. icu_topsis) no dependan de los helpers
+    privados de abajo."""
+    return {
+        "materias": _materias_path(tag),
+        "cursos": _cursos_path(tag),
+        "preguntas": _preguntas_path(tag),
+    }
+
+
 def _materias_path(tag: str) -> Path:
     return RAW_DIR / f"materias_computacion__{tag}.json"
 
