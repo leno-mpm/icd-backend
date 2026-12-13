@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Icd.Api/Icd.Api.csproj" />
+  </Folder>
+</Solution>

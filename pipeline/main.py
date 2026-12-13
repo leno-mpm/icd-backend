@@ -16,7 +16,8 @@ import csv
 import logging
 import sys
 
-from config import ANTHROPIC_API_KEY, OUTPUT_DIR, PIPELINE_DIR, asegurar_directorios
+from config import GEMINI_API_KEY, OUTPUT_DIR, PIPELINE_DIR, asegurar_directorios
+from db.writer import escribir_cursos_reales, escribir_resultados_modelo
 from icu_topsis.construir_matriz import construir_matriz_decision
 from icu_topsis.topsis import calcular_ranking
 
@@ -37,11 +38,15 @@ def _escribir_csv(ruta, filas: list[dict]) -> None:
     logger.info("--> %s (%d filas)", ruta, len(filas))
 
 
-def correr_pipeline_completo(tag: str, semilla: int | None = None) -> None:
+def correr_pipeline_completo(tag: str, semilla: int | None = None, escribir_db: bool = True) -> None:
     asegurar_directorios()
 
+    if escribir_db:
+        logger.info("Paso 0/3: escribiendo docentes/materias/periodos/cursos reales a Postgres...")
+        escribir_cursos_reales(tag)
+
     logger.info("Paso 1/3: construyendo matriz de decision (cuantitativa real + ICU sintetico)...")
-    matriz = construir_matriz_decision(tag, api_key=ANTHROPIC_API_KEY, semilla=semilla)
+    matriz = construir_matriz_decision(tag, api_key=GEMINI_API_KEY, semilla=semilla)
     _escribir_csv(OUTPUT_DIR / f"matriz_decision_TOPSIS__{tag}.csv", matriz)
 
     if not matriz:
@@ -60,12 +65,18 @@ def correr_pipeline_completo(tag: str, semilla: int | None = None) -> None:
         df_sensibilidad.to_csv(ruta_sens, index=False, encoding="utf-8")
         logger.info("--> %s (%d filas)", ruta_sens, len(df_sensibilidad))
 
-    logger.info("Paso 3/3: listo. Top 10 del ranking:")
+    if escribir_db:
+        logger.info("Paso 3/3: escribiendo resultados_modelo a Postgres (version_modelo=%s)...", tag)
+        escribir_resultados_modelo(tag, df_ranking, version_modelo=tag)
+
+    logger.info("Listo. Top 10 del ranking:")
     print(df_ranking.head(10).to_string())
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     argv = sys.argv[1:]
+    sin_db = "--sin-db" in argv
+    argv = [a for a in argv if a != "--sin-db"]
     tag_arg = argv[0] if argv else "completo"
-    correr_pipeline_completo(tag_arg)
+    correr_pipeline_completo(tag_arg, escribir_db=not sin_db)

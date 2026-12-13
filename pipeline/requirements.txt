@@ -1,12 +1,15 @@
 # scraper/ (API de SAAC)
 requests>=2.31
 
-# sintetico/generador_comentarios.py (LLM)
-anthropic>=0.40
+# sintetico/generador_comentarios.py (LLM, capa gratuita de aistudio.google.com)
+google-genai>=0.3
 
 # icu_topsis/ (matriz de decision + TOPSIS, port de ICD_v1 notebooks 3 y 5)
 pandas>=2.0
 numpy>=1.24
+
+# db/ (escribe los resultados a Postgres, mismas tablas que EF Core migra)
+psycopg2-binary>=2.9
 
 # nlp/ (port de ICD_v1 notebooks 1 y 2 — pesado, descarga modelos grandes
 # la primera vez: spaCy es_core_news_lg (~500MB) + 2 modelos de HuggingFace)

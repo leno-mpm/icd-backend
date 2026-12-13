@@ -3,16 +3,17 @@ existen publicamente en SAAC, usando un LLM, con el tono condicionado al
 `promedio_fila` de cada estudiante sintetico (ver generador_respuestas.py)
 relativo al promedio del paralelo completo.
 
-Requiere `ANTHROPIC_API_KEY` en el entorno. Si no esta configurada, cae a un
-modo "plantilla" (frases fijas por rango de polaridad) para que el resto del
-pipeline (NLP/ICU/TOPSIS) se pueda probar sin costo ni dependencia externa —
-pero ese modo NO debe usarse para el entregable final, solo para pruebas
-(ver README.md de este folder).
+Requiere `GEMINI_API_KEY` en el entorno (capa gratuita de aistudio.google.com).
+Si no esta configurada, cae a un modo "plantilla" (frases fijas por rango de
+polaridad) para que el resto del pipeline (NLP/ICU/TOPSIS) se pueda probar
+sin costo ni dependencia externa — pero ese modo NO debe usarse para el
+entregable final, solo para pruebas (ver README.md de este folder).
 """
 from __future__ import annotations
 
 import logging
 import random
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,35 +22,50 @@ from config import ESCALA_MAX, ESCALA_MIN, LLM_MAX_COMENTARIOS_POR_CORRIDA, LLM_
 logger = logging.getLogger(__name__)
 
 try:
-    import anthropic
+    from google import genai
 except ImportError:  # el paquete es opcional si se usa solo el modo plantilla
-    anthropic = None
+    genai = None
+
+# La capa gratuita de Gemini devuelve 503/errores de conexion con cierta
+# frecuencia bajo carga — casi la mitad de las llamadas fallaron en una
+# corrida real sin reintentos (ver sesion 2026-12-10). Backoff lineal simple.
+REINTENTOS_LLM = 3
+ESPERA_BASE_REINTENTO_SEGUNDOS = 2.0
 
 
-# Bandas de polaridad relativas al promedio del paralelo, como fraccion del
-# rango de la escala (no un valor fijo) — asi se ajustan solas si cambia la
-# escala (ver config.ESCALA_MIN/MAX). Puede necesitar calibracion empirica:
-# el promedio de 15 preguntas por estudiante tiende a concentrarse cerca del
-# promedio del paralelo (ley de los grandes numeros), asi que estas bandas
-# son un punto de partida, no un valor definitivo.
+# RECALIBRADO (sesion 2026-12-10/11) tras validar contra datos reales: la
+# version original comparaba solo la posicion relativa de cada estudiante
+# dentro de SU PROPIO paralelo (delta vs promedio_paralelo). Por la ley de
+# los grandes numeros (promedio de 15 preguntas), casi todos los estudiantes
+# sinteticos caen cerca del promedio de su clase — en una corrida real
+# (14 cursos, 469 filas) eso dio 453 "neutra" y 0 "positiva"/"muy_positiva",
+# sin importar que esos cursos reales tuvieran promedios oficiales de
+# 95-99%. La relativa por si sola no distingue "una clase excelente" de
+# "una clase mediocre": en ambas, la mayoria de estudiantes quedan cerca de
+# SU promedio. La señal principal ahora es el NIVEL ABSOLUTO en la escala
+# (que tan bueno es el profesor en terminos reales); la posicion relativa
+# dentro del paralelo queda como matiz secundario.
 _RANGO_ESCALA = ESCALA_MAX - ESCALA_MIN
-BANDA_MUY_POSITIVA = 0.15 * _RANGO_ESCALA
-BANDA_POSITIVA = 0.05 * _RANGO_ESCALA
-BANDA_NEGATIVA = -0.05 * _RANGO_ESCALA
-BANDA_MUY_NEGATIVA = -0.15 * _RANGO_ESCALA
+NIVEL_MUY_POSITIVO = 0.90
+NIVEL_POSITIVO = 0.75
+NIVEL_NEUTRO = 0.55
+NIVEL_NEGATIVO = 0.35
+BANDA_NEGATIVA_RELATIVA = -0.3 * _RANGO_ESCALA  # matiz: ¿quedo bajo su propia clase?
 
 
 def _banda_polaridad(promedio_fila: float, promedio_paralelo: float) -> str:
-    delta = promedio_fila - promedio_paralelo
-    if delta >= BANDA_MUY_POSITIVA:
-        return "muy_positiva"
-    if delta >= BANDA_POSITIVA:
-        return "positiva"
-    if delta <= BANDA_MUY_NEGATIVA:
-        return "muy_negativa"
-    if delta <= BANDA_NEGATIVA:
+    nivel = (promedio_fila - ESCALA_MIN) / _RANGO_ESCALA
+    delta_relativo = promedio_fila - promedio_paralelo
+
+    if nivel >= NIVEL_MUY_POSITIVO:
+        return "muy_positiva" if delta_relativo >= 0 else "positiva"
+    if nivel >= NIVEL_POSITIVO:
+        return "positiva" if delta_relativo >= BANDA_NEGATIVA_RELATIVA else "neutra"
+    if nivel >= NIVEL_NEUTRO:
+        return "neutra"
+    if nivel >= NIVEL_NEGATIVO:
         return "negativa"
-    return "neutra"
+    return "muy_negativa"
 
 
 @dataclass
@@ -139,13 +155,13 @@ class GeneradorComentarios:
         self.limite_por_corrida = limite_por_corrida
         self._generados_esta_corrida = 0
         self._cliente = None
-        if api_key and anthropic is not None:
-            self._cliente = anthropic.Anthropic(api_key=api_key)
-        elif api_key and anthropic is None:
-            logger.warning("ANTHROPIC_API_KEY configurada pero falta 'pip install anthropic' "
+        if api_key and genai is not None:
+            self._cliente = genai.Client(api_key=api_key)
+        elif api_key and genai is None:
+            logger.warning("GEMINI_API_KEY configurada pero falta 'pip install google-genai' "
                            "— usando modo plantilla")
         else:
-            logger.warning("Sin ANTHROPIC_API_KEY — usando modo PLANTILLA (solo para pruebas, "
+            logger.warning("Sin GEMINI_API_KEY — usando modo PLANTILLA (solo para pruebas, "
                            "ver README.md). Los comentarios NO se deben tomar como entregable final.")
 
     def generar(self, ctx: ContextoComentario) -> tuple[str, str]:
@@ -157,22 +173,31 @@ class GeneradorComentarios:
                        "usando plantilla para el resto", self.limite_por_corrida)
             return _comentario_plantilla(ctx)
 
-        try:
-            respuesta = self._cliente.messages.create(
-                model=self.modelo,
-                max_tokens=200,
-                messages=[{"role": "user", "content": _prompt_llm(ctx)}],
-            )
-            texto = respuesta.content[0].text
-            self._generados_esta_corrida += 1
-            mantener, mejorar = _parsear_respuesta_llm(texto)
-            if not mantener and not mejorar:
-                logger.warning("Respuesta LLM no parseable, usando plantilla: %r", texto[:200])
-                return _comentario_plantilla(ctx)
-            return mantener, mejorar
-        except Exception:
-            logger.exception("Fallo llamando al LLM, usando plantilla para esta fila")
-            return _comentario_plantilla(ctx)
+        ultimo_error: Exception | None = None
+        for intento in range(1, REINTENTOS_LLM + 1):
+            try:
+                respuesta = self._cliente.models.generate_content(
+                    model=self.modelo,
+                    contents=_prompt_llm(ctx),
+                )
+                texto = respuesta.text
+                self._generados_esta_corrida += 1
+                mantener, mejorar = _parsear_respuesta_llm(texto)
+                if not mantener and not mejorar:
+                    logger.warning("Respuesta LLM no parseable, usando plantilla: %r", texto[:200])
+                    return _comentario_plantilla(ctx)
+                return mantener, mejorar
+            except Exception as exc:  # 503/conexion son comunes en la capa gratuita, reintentar
+                ultimo_error = exc
+                if intento < REINTENTOS_LLM:
+                    espera = ESPERA_BASE_REINTENTO_SEGUNDOS * intento
+                    logger.warning("LLM fallo (intento %d/%d): %s — reintentando en %.1fs",
+                                   intento, REINTENTOS_LLM, exc, espera)
+                    time.sleep(espera)
+
+        logger.error("LLM fallo tras %d intentos (%s), usando plantilla para esta fila",
+                     REINTENTOS_LLM, ultimo_error)
+        return _comentario_plantilla(ctx)
 
 
 # ---------------------------------------------------------------------------

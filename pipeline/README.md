@@ -25,13 +25,41 @@ eventualmente escribir a la misma Postgres que usa el backend.
 - `sintetico/generador_comentarios.py` — genera los comentarios
   "mantener"/"mejorar" (que no existen públicamente en ningún lado) con un
   LLM, con tono condicionado al promedio de esa fila sintética.
+- `db/writer.py` — escribe a Postgres (mismas tablas que migra EF Core en
+  `src/Icd.Api/Data`, ver abajo).
+
+## Base de datos (Postgres)
+
+`src/Icd.Api` (.NET) es dueño del esquema vía migraciones EF Core — el
+pipeline Python solo hace upserts a esas tablas (`docentes`, `materias`,
+`periodos`, `cursos`, `resultados_modelo`), nunca las crea ni las altera.
+
+```bash
+# Levantar Postgres local (puerto 5433 — el 5432 puede estar ocupado por un
+# Postgres nativo de Windows, ver docker-compose.yml)
+cd icd-backend
+docker compose up -d postgres
+
+# Aplicar/actualizar el esquema (solo la primera vez o tras cambiar entidades)
+cd src/Icd.Api
+dotnet ef database update
+```
+
+`main.py` escribe a Postgres automáticamente al final de cada corrida
+(`DATABASE_URL` en el entorno, default = credenciales de `docker-compose.yml`
+para dev local). Usar `--sin-db` para solo generar los CSV de `output/` sin
+tocar la base (por ejemplo, si Postgres no está levantado):
+
+```bash
+python main.py validacion --sin-db
+```
 
 ## Lo que todavía NO está (próximas fases, ver el plan aprobado)
 
 - Adaptar `Notebook/ICD_v1/2.NLP.ipynb` y `3..5.*.ipynb` para correr sobre
   esta data (el ICU/AHP/TOPSIS en sí).
-- Escritura a Postgres (hoy todo queda en `output/` como JSON/JSONL locales).
-- Backend .NET y frontend Angular.
+- Backend .NET y frontend Angular (hoy `src/Icd.Api` solo tiene el DbContext
+  y las migraciones, no endpoints).
 
 ## Decisiones de alcance (tomadas con el usuario, con el porqué)
 
@@ -47,7 +75,8 @@ eventualmente escribir a la misma Postgres que usa el backend.
   proyecto). Incluir 2023 dejaría una columna del TOPSIS sistemáticamente
   vacía para esas filas — se decidió no hacerlo.
 - **Nombres reales** de docentes y materias (ya públicos en SAAC).
-- **Comentarios con LLM**, no plantillas — requiere `ANTHROPIC_API_KEY`.
+- **Comentarios con LLM**, no plantillas — requiere `GEMINI_API_KEY` (capa
+  gratuita de aistudio.google.com).
 - **`CCPG1035` (Materia Integradora de Computación) queda excluida**: es un
   curso tipo capstone con su propio instrumento de evaluación ("Evaluación
   de aprendizaje", preguntas distintas a las del "ESTÁNDAR 2024"). Son 20
@@ -93,17 +122,21 @@ with open("output/raw/preguntas_por_curso__completo.jsonl", encoding="utf-8") as
 filas = generar_filas_sinteticas(registros[0])
 ```
 
-### Generar comentarios (requiere `ANTHROPIC_API_KEY` en el entorno)
+### Generar comentarios (requiere `GEMINI_API_KEY` en el entorno)
+
+Key gratuita en https://aistudio.google.com/apikey.
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
+export GEMINI_API_KEY=AIza...
 ```
 
 Sin la key, `GeneradorComentarios` cae a un modo plantilla (frases fijas) —
 **solo para probar que el resto del pipeline no se rompe**, no es el
 entregable final. `config.LLM_MAX_COMENTARIOS_POR_CORRIDA` limita cuántos
-comentarios reales se piden al LLM por corrida (control de costo mientras
-se valida el enfoque a mayor escala).
+comentarios reales se piden al LLM por corrida (control de costo/cuota
+mientras se valida el enfoque a mayor escala — la capa gratuita de Gemini
+tiene límite de solicitudes por minuto, ver `config.LLM_MODEL_COMENTARIOS`
+si hace falta cambiar de modelo).
 
 ## Sé un buen ciudadano con el servidor de SAAC
 

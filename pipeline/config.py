@@ -40,8 +40,10 @@ SINTETICO_DIR = OUTPUT_DIR / "sintetico"
 # ---------------------------------------------------------------------------
 # Generacion de comentarios sinteticos (LLM)
 # ---------------------------------------------------------------------------
-ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
-LLM_MODEL_COMENTARIOS = os.environ.get("LLM_MODEL_COMENTARIOS", "claude-haiku-4-5-20251001")
+# Gemini (capa gratuita de aistudio.google.com) en vez de Anthropic, para no
+# depender de un plan de pago mientras se valida el enfoque.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+LLM_MODEL_COMENTARIOS = os.environ.get("LLM_MODEL_COMENTARIOS", "gemini-3.8-flash")
 # Limite duro por corrida para controlar costo mientras se valida el enfoque.
 LLM_MAX_COMENTARIOS_POR_CORRIDA = int(os.environ.get("LLM_MAX_COMENTARIOS_POR_CORRIDA", "40"))
 
@@ -51,6 +53,16 @@ LLM_MAX_COMENTARIOS_POR_CORRIDA = int(os.environ.get("LLM_MAX_COMENTARIOS_POR_CO
 # legacy pre-2021 usaba 0-10; no esta en alcance (ver nota en ANIO_MINIMO).
 ESCALA_MIN = 0
 ESCALA_MAX = 5
+
+# ---------------------------------------------------------------------------
+# Postgres (mismas tablas que migra EF Core en icd-backend/src/Icd.Api)
+# ---------------------------------------------------------------------------
+# Default = credenciales de docker-compose.yml (solo dev local). El puerto es
+# 5433, no 5432, porque esta maquina ya tiene un Postgres nativo de Windows
+# ocupando el 5432 (ver docker-compose.yml para el detalle).
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://icd:icd_dev_password@localhost:5433/icd"
+)
 
 
 def asegurar_directorios() -> None:

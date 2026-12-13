@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: icd
+      POSTGRES_USER: icd
+      POSTGRES_PASSWORD: icd_dev_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - icd_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U icd -d icd"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./src/Icd.Api
+    environment:
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=icd;Username=icd;Password=icd_dev_password"
+    ports:
+      - "5172:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build: ../icd-frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - backend
+
+  # Servicio de un solo disparo, no siempre-vivo — no arranca con
+  # `docker compose up` normal (requiere el perfil "pipeline" explicito):
+  #   docker compose --profile pipeline run --rm pipeline python main.py validacion
+  pipeline:
+    build: ./pipeline
+    profiles: ["pipeline"]
+    environment:
+      DATABASE_URL: "postgresql://icd:icd_dev_password@postgres:5432/icd"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - ./pipeline:/app
+      - icd_pipeline_model_cache:/root/.cache
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  icd_postgres_data:
+  icd_pipeline_model_cache:
