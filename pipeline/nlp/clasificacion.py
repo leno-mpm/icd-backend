@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 
+from tqdm import tqdm
+
 # ---------------------------------------------------------------------------
 # 2. Micro-etiquetas -> 6 dimensiones Marsh (1984) — identico a ICD_v1
 # ---------------------------------------------------------------------------
@@ -161,7 +163,7 @@ def clasificar_segmentos(segmentos: list[dict]) -> list[dict]:
 
     # Paso 1: sentimiento (texto original) + regla institucional
     resultados_sentimiento = []
-    for i in range(0, len(textos_originales), BATCH_SIZE):
+    for i in tqdm(range(0, len(textos_originales), BATCH_SIZE), desc="sentimiento"):
         batch_textos = textos_originales[i:i + BATCH_SIZE]
         batch_origenes = origenes[i:i + BATCH_SIZE]
         preds = classifier_sentiment(batch_textos)
@@ -175,7 +177,7 @@ def clasificar_segmentos(segmentos: list[dict]) -> list[dict]:
 
     # Paso 2: zero-shot hibrido (texto limpio)
     resultados_criterios = []
-    for i in range(0, len(textos_limpios), BATCH_SIZE):
+    for i in tqdm(range(0, len(textos_limpios), BATCH_SIZE), desc="zero-shot"):
         batch = textos_limpios[i:i + BATCH_SIZE]
         preds = classifier_zero_shot(
             batch, candidate_labels=micro_etiquetas, multi_label=True,
