@@ -171,6 +171,10 @@ def clasificar_segmentos(segmentos: list[dict]) -> list[dict]:
             resultados_sentimiento.append({
                 "sentimiento_predominante": lbl,
                 "sentimiento_valor": num_val,
+                # label crudo del modelo, ANTES de la regla institucional —
+                # se guarda para poder auditar cuanto aporta la regla (ver
+                # validacion_metricas.py), no se usa en el resto del pipeline.
+                "sentimiento_bruto_modelo": p["label"],
             })
 
     # Paso 2: zero-shot hibrido (texto limpio)
